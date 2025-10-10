@@ -1,0 +1,49 @@
+# --- Python 共通 ---
+__pycache__/
+*.py[cod]
+*.pyc
+*.pyo
+*.pyd
+*.egg-info/
+dist/
+build/
+.cache/
+*.log
+
+# --- 仮想環境・エディタ ---
+.venv/
+venv/
+.env
+.env.*           # 例: .env.local / .env.production
+!.env.example    # サンプルは残したい場合
+.vscode/
+.idea/
+
+# --- OS ゴミ ---
+.DS_Store
+Thumbs.db
+
+# --- データ/成果物（重い or 再生成可能なもの）---
+*.parquet
+*.csv
+*.xlsx
+*.xls
+*.txt
+*.pdf
+logs/
+output/
+outputs/
+data/
+datasets/
+
+# --- 例外（残したいファイル・フォルダ）---
+!requirements.txt
+!keep/**
+!examples/**
+!tests/data/**
+!openai_in_education.txt
+!chatgpt_school_policy.txt
+
+# --- 一時ファイル ---
+.tmp/
+
