@@ -1,4 +1,5 @@
 # --- Python 共通 ---
+
 __pycache__/
 *.py[cod]
 *.pyc
