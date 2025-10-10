@@ -1,8 +1,6 @@
 # --- Python 共通 ---
-
 __pycache__/
 *.py[cod]
-*.pyc
 *.pyo
 *.pyd
 *.egg-info/
@@ -15,8 +13,8 @@ build/
 .venv/
 venv/
 .env
-.env.*           # 例: .env.local / .env.production
-!.env.example    # サンプルは残したい場合
+.env.*           
+!.env.example    
 .vscode/
 .idea/
 
@@ -24,27 +22,20 @@ venv/
 .DS_Store
 Thumbs.db
 
-# --- データ/成果物（重い or 再生成可能なもの）---
-*.parquet
-*.csv
-*.xlsx
-*.xls
-*.txt
-*.pdf
+# --- 生成物/データはディレクトリで無視 ---
 logs/
 output/
 outputs/
 data/
 datasets/
 
-# --- 例外（残したいファイル・フォルダ）---
-!requirements.txt
-!keep/**
-!examples/**
+# （必要なら、ここでだけ拡張子を限定解除）
 !tests/data/**
+!examples/**
+!keep/**
+!requirements.txt
 !openai_in_education.txt
 !chatgpt_school_policy.txt
 
-# --- 一時ファイル ---
+# --- 一時 ---
 .tmp/
-
