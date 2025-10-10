@@ -1,0 +1,349 @@
+{
+  "project": "2025-10-10_不確実性を恐れる国、日本",
+  "generated_at": "2025-10-10T13:43:23",
+  "method": "log-odds contrast + lexicon patterning (inductive)",
+  "ext_distinctive_terms": [
+    {
+      "term": "openai",
+      "score": 4.647
+    },
+    {
+      "term": "欧州",
+      "score": 4.647
+    },
+    {
+      "term": "機関",
+      "score": 4.647
+    },
+    {
+      "term": "失敗",
+      "score": 4.647
+    },
+    {
+      "term": "レポート",
+      "score": 4.647
+    },
+    {
+      "term": "探究",
+      "score": 4.647
+    },
+    {
+      "term": "パートナー",
+      "score": 4.647
+    },
+    {
+      "term": "作成",
+      "score": 4.647
+    },
+    {
+      "term": "学生",
+      "score": 4.647
+    },
+    {
+      "term": "促す",
+      "score": 4.647
+    },
+    {
+      "term": "支援",
+      "score": 4.647
+    },
+    {
+      "term": "見る",
+      "score": 4.647
+    },
+    {
+      "term": "導入",
+      "score": 4.647
+    },
+    {
+      "term": "一部",
+      "score": 4.647
+    },
+    {
+      "term": "アメリカ",
+      "score": 4.647
+    },
+    {
+      "term": "位置づけ",
+      "score": 4.647
+    },
+    {
+      "term": "れる",
+      "score": 4.647
+    },
+    {
+      "term": "共同",
+      "score": 4.647
+    },
+    {
+      "term": "られる",
+      "score": 4.647
+    },
+    {
+      "term": "文化",
+      "score": 4.647
+    },
+    {
+      "term": "積極",
+      "score": 4.647
+    },
+    {
+      "term": "許容",
+      "score": 4.647
+    },
+    {
+      "term": "動き",
+      "score": 4.647
+    },
+    {
+      "term": "大学",
+      "score": 4.647
+    },
+    {
+      "term": "教育",
+      "score": 0.721
+    },
+    {
+      "term": "思考",
+      "score": 0.0
+    },
+    {
+      "term": "活用",
+      "score": 0.0
+    },
+    {
+      "term": "chatgpt",
+      "score": 0.0
+    },
+    {
+      "term": "試行",
+      "score": 0.0
+    },
+    {
+      "term": "倫理",
+      "score": 0.0
+    },
+    {
+      "term": "慎重",
+      "score": -4.647
+    },
+    {
+      "term": "懸念",
+      "score": -4.647
+    },
+    {
+      "term": "漏洩",
+      "score": -4.647
+    },
+    {
+      "term": "低下",
+      "score": -4.647
+    },
+    {
+      "term": "科学",
+      "score": -4.647
+    },
+    {
+      "term": "方針",
+      "score": -4.647
+    },
+    {
+      "term": "ガイドライン",
+      "score": -4.647
+    },
+    {
+      "term": "日本",
+      "score": -4.647
+    },
+    {
+      "term": "安易",
+      "score": -4.647
+    },
+    {
+      "term": "策定",
+      "score": -4.647
+    }
+  ],
+  "jp_distinctive_terms": [
+    {
+      "term": "利用",
+      "score": -5.369
+    },
+    {
+      "term": "現場",
+      "score": -5.369
+    },
+    {
+      "term": "慎重",
+      "score": -4.647
+    },
+    {
+      "term": "懸念",
+      "score": -4.647
+    },
+    {
+      "term": "漏洩",
+      "score": -4.647
+    },
+    {
+      "term": "低下",
+      "score": -4.647
+    },
+    {
+      "term": "科学",
+      "score": -4.647
+    },
+    {
+      "term": "方針",
+      "score": -4.647
+    },
+    {
+      "term": "ガイドライン",
+      "score": -4.647
+    },
+    {
+      "term": "日本",
+      "score": -4.647
+    },
+    {
+      "term": "安易",
+      "score": -4.647
+    },
+    {
+      "term": "策定",
+      "score": -4.647
+    },
+    {
+      "term": "とどめる",
+      "score": -4.647
+    },
+    {
+      "term": "招く",
+      "score": -4.647
+    },
+    {
+      "term": "リスク",
+      "score": -4.647
+    },
+    {
+      "term": "示す",
+      "score": -4.647
+    },
+    {
+      "term": "当面",
+      "score": -4.647
+    },
+    {
+      "term": "情報",
+      "score": -4.647
+    },
+    {
+      "term": "教員",
+      "score": -4.647
+    },
+    {
+      "term": "文部",
+      "score": -4.647
+    },
+    {
+      "term": "限定",
+      "score": -4.647
+    },
+    {
+      "term": "求める",
+      "score": -4.647
+    },
+    {
+      "term": "姿勢",
+      "score": -4.647
+    },
+    {
+      "term": "思考",
+      "score": 0.0
+    },
+    {
+      "term": "活用",
+      "score": 0.0
+    },
+    {
+      "term": "chatgpt",
+      "score": 0.0
+    },
+    {
+      "term": "試行",
+      "score": 0.0
+    },
+    {
+      "term": "倫理",
+      "score": 0.0
+    },
+    {
+      "term": "教育",
+      "score": 0.721
+    },
+    {
+      "term": "openai",
+      "score": 4.647
+    },
+    {
+      "term": "欧州",
+      "score": 4.647
+    },
+    {
+      "term": "機関",
+      "score": 4.647
+    },
+    {
+      "term": "失敗",
+      "score": 4.647
+    },
+    {
+      "term": "レポート",
+      "score": 4.647
+    },
+    {
+      "term": "探究",
+      "score": 4.647
+    },
+    {
+      "term": "パートナー",
+      "score": 4.647
+    },
+    {
+      "term": "作成",
+      "score": 4.647
+    },
+    {
+      "term": "学生",
+      "score": 4.647
+    },
+    {
+      "term": "促す",
+      "score": 4.647
+    },
+    {
+      "term": "支援",
+      "score": 4.647
+    }
+  ],
+  "pattern_map": {
+    "ext": {
+      "promote": 3,
+      "restrain": 0,
+      "freedom": 0,
+      "control": 0,
+      "creation": 0,
+      "order": 0
+    },
+    "jp": {
+      "promote": 2,
+      "restrain": 2,
+      "freedom": 2,
+      "control": 1,
+      "creation": 0,
+      "order": 0
+    }
+  },
+  "emerging_thesis": "海外は『強い促進 × 拮抗 × 拮抗』、日本は『拮抗 × 自由 × 拮抗』の語りが相対的に優勢。 これは優劣ではなく、呼吸のリズム（動の知／静の叡智）の違いとして観察される。 不確実性は海外では“試行の起点”として、日本では“管理の対象”として語られやすいが、 両者のあいだには共鳴可能な余白がある。（海外の代表語例：openai, 欧州, 機関, 失敗, レポート｜日本の代表語例：利用, 現場, 慎重, 懸念, 漏洩）",
+  "notes": "語彙は簡易トークナイズ。精度を上げる場合は Janome/MeCab + n-gram、sentence-embeddings などを併用。"
+}
