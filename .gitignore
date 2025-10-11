@@ -29,6 +29,30 @@ outputs/
 data/
 datasets/
 
+# 生成ファイル（翻訳結果や要約）
+translation/*.csv
+translation/*.parquet
+translation/*.ja.txt
+translation/*.pdf
+translation/projects/
+projects/**/ext_sources/summary/
+projects/**/jp_sources/summary/
+projects/**/*.zip
+
+# 環境
+.env
+.venv/
+__pycache__/
+
+# Windows予約語
+nul
+NUL
+con
+prn
+aux
+com*
+lpt*
+
 # （必要なら、ここでだけ拡張子を限定解除）
 !tests/data/**
 !examples/**
@@ -39,3 +63,5 @@ datasets/
 
 # --- 一時 ---
 .tmp/
+
+

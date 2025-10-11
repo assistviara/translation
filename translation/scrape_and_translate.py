@@ -2,19 +2,28 @@
 # -*- coding: utf-8 -*-
 
 """
-URLの本文を抽出して DeepL 公式SDKで翻訳し、テキスト/CSV/Parquetに保存するスクリプト。
+URL/PDFの本文を抽出して DeepL 公式SDKで翻訳し、テキスト/CSV/Parquetに保存。
+さらに、翻訳後の日本語本文から 400–600字の要約（主張・根拠・示唆）を生成し、
+プロジェクト配下に summary(.txt/.json) を出力できる改良版。
+
 改良点:
 - 403時のPlaywrightフォールバックで browser.close() を確実化
 - 段落単位で翻訳して英日1:1整合を高める（大型段落は二次分割）
 - 軽いリトライ（指数バックオフ）
-- logging導入、--dry-run/--source-langオプション追加
+- logging導入、--dry-run/--source-lang 追加
+- ★要約パイプ追加（--project-root / --channel / --basename / --summarize / --summary-max）
 """
+
+from __future__ import annotations
 
 import os
 import sys
+import re
+import json
 import time
 import logging
 import argparse
+from pathlib import Path
 from urllib.parse import urlparse
 
 import requests
@@ -44,6 +53,44 @@ logging.basicConfig(
     format="%(asctime)s [%(levelname)s] %(message)s",
 )
 
+import yaml
+
+def load_triad_keywords(yaml_path: str | None) -> list[str]:
+    """topic.yml から triad_keywords を読み込み、active_contexts を反映"""
+    default = [
+        "促進","抑制","自由","管理","創造","秩序",
+        "試行","実験","探究","不確実性","学習",
+        "失敗","許容","観察","リスク"
+    ]
+    if not yaml_path or not Path(yaml_path).exists():
+        return default
+
+    y = yaml.safe_load(Path(yaml_path).read_text(encoding="utf-8")) or {}
+    tri = y.get("triad_keywords", {})
+    base = []
+    for k in ("promote_restrain","freedom_control","creation_order","tech_general"):
+        base += tri.get("default", {}).get(k, [])
+
+    # overrides の反映
+    act = y.get("active_contexts", []) or []
+    for name in act:
+        ov = tri.get("overrides", {}).get(name, {})
+        base += ov.get("add", [])
+        for r in ov.get("remove", []):
+            try:
+                base.remove(r)
+            except ValueError:
+                pass
+
+    # 重複除去
+    seen, out = set(), []
+    for w in base:
+        if w not in seen:
+            seen.add(w)
+            out.append(w)
+    return out
+
+
 def report_usage_for_dry_run(extracted_chars: int) -> None:
     """--dry-run 用の使用量レポート（DeepLの残枠と消費見込みを表示）"""
     try:
@@ -63,14 +110,13 @@ def report_usage_for_dry_run(extracted_chars: int) -> None:
         if remaining == 0:
             logging.warning("残枠が0です。翻訳すると失敗します。")
         elif extracted_chars > remaining:
-            logging.warning("残枠不足: 必要 %d > 残り %d （%.2f%% 超過）", extracted_chars, remaining, pct_of_remaining - 100)
+            logging.warning("残枠不足: 必要 %d > 残り %d （%.2f%% 超過）",
+                            extracted_chars, remaining, pct_of_remaining - 100)
         else:
             logging.info("残枠OK: 残りの %.2f%% を消費します。", pct_of_remaining)
     except Exception as e:
         logging.warning("使用量の取得に失敗（オフライン/キー権限など）: %s", e)
         logging.info("抽出文字数のみ: %d chars", extracted_chars)
-
-
 
 # =========================
 # ユーティリティ
@@ -101,7 +147,6 @@ def fetch_html(url: str, timeout: int = 20) -> str:
             return _fetch_html_via_browser(url)
         raise
 
-
 def _fetch_html_via_browser(url: str) -> str:
     """Playwrightでページを開いてHTMLを取得。article要素があればそれを優先。"""
     from playwright.sync_api import TimeoutError as PlaywrightTimeout
@@ -110,7 +155,7 @@ def _fetch_html_via_browser(url: str) -> str:
         browser = p.chromium.launch(headless=True)
         try:
             page = browser.new_page(locale="en-US")
-            page.goto(url, wait_until="networkidle", timeout=60000)
+            page.goto(url, wait_until="domcontentloaded", timeout=90000)
             # Cloudflare等の待機
             page.wait_for_timeout(5000)
 
@@ -130,7 +175,6 @@ def _fetch_html_via_browser(url: str) -> str:
                 browser.close()
             except Exception:
                 pass
-
 
 def extract_main_text(html: str, url: str) -> str:
     """本文抽出：まず trafilatura。ダメなら BeautifulSoup で素朴抽出"""
@@ -155,7 +199,7 @@ def extract_main_text(html: str, url: str) -> str:
     logging.info("BeautifulSoup fallback extracted chars=%s", len(compact))
     return compact.strip()
 
-# === 追加: PDF抽出ユーティリティ ===
+# === PDF抽出ユーティリティ ===
 def extract_text_from_pdf(
     pdf_path: str,
     page_from: int | None = None,
@@ -188,19 +232,14 @@ def extract_text_from_pdf(
 
         for i in range(start, end):
             page = pdf.pages[i]
-            # レイアウト依存：必要に応じて extract_words / extract_table などに切替
             t = page.extract_text() or ""
             text_parts.append(t)
 
     text = "\n".join(text_parts)
 
-    # 行末ハイフンで分断された英単語の修復 (e.g., inferen-
-    # tial -> inferential)
     if dehyphen:
-        import re
-        # 行末の'-' + 改行 + 次行の先頭小文字/数字を連結
+        # 行末の '-' + 改行 + 次行の先頭小文字/数字を連結
         text = re.sub(r"-\n(?=[a-z0-9])", "", text, flags=re.IGNORECASE)
-        # 残りの改行は段落の取り回しのためにそのまま
 
     if fix_text:
         try:
@@ -209,12 +248,9 @@ def extract_text_from_pdf(
         except Exception:
             pass
 
-    # ページ区切り由来の空行を圧縮しすぎない程度に整形
     lines = [ln.rstrip() for ln in text.splitlines()]
     compact = "\n".join(lines).strip()
     return compact
-
-
 
 def chunk_text(s: str, max_chars: int = 25000) -> list[str]:
     """DeepL安定圏（~30k目安）に収まるよう約25k文字で分割（改行優先）"""
@@ -233,12 +269,10 @@ def chunk_text(s: str, max_chars: int = 25000) -> list[str]:
         chunks.append("\n".join(buf))
     return chunks
 
-
 def split_paragraphs(text: str) -> list[str]:
     """空行を落として段落リスト化（英日1:1対応の基礎）"""
     lines = [ln.strip() for ln in text.replace("\r\n", "\n").split("\n")]
     return [ln for ln in lines if ln]
-
 
 def deepl_call_with_retry(translator, text, target_lang, source_lang=None, retries=3, base_sleep=0.5):
     """DeepL呼び出しの軽リトライ（指数バックオフ）"""
@@ -254,7 +288,6 @@ def deepl_call_with_retry(translator, text, target_lang, source_lang=None, retri
             logging.warning("DeepL call failed (%s). retry in %.1fs [%d/%d]", e.__class__.__name__, sleep, i+1, retries)
             time.sleep(sleep)
 
-
 def translate_paragraphs(
     paras: list[str],
     target_lang: str = "JA",
@@ -268,7 +301,6 @@ def translate_paragraphs(
     for idx, p in enumerate(paras, 1):
         time.sleep(sleep_sec)  # レート制限ケア
         if len(p) > max_chars:
-            # 二次分割
             sub_outs = []
             for ch in chunk_text(p, max_chars=max_chars):
                 res = deepl_call_with_retry(translator, ch, target_lang, source_lang=source_lang)
@@ -282,10 +314,8 @@ def translate_paragraphs(
             logging.info("Translated %d/%d paragraphs", idx, len(paras))
     return outs
 
-
 def save_outputs(url: str, paras_en: list[str], paras_ja: list[str], out_prefix: str = "output") -> None:
-    from pathlib import Path
-    import re, os
+    import os
     from urllib.parse import urlparse
 
     parsed = urlparse(url)
@@ -327,16 +357,128 @@ def save_outputs(url: str, paras_en: list[str], paras_ja: list[str], out_prefix:
         logging.warning("Parquet保存に失敗: %s", e)
         logging.info("保存完了: %s / %s", ja_path, csv_path)
 
+# =========================
+# 要約ユーティリティ（新規）
+# =========================
+TRIAD_KEYWORDS = [
+    # 促進/抑制
+    "促進","抑制","推進","制限","阻害","加速","ブレーキ",
+    # 自由/管理
+    "自由","管理","自己決定","ガイドライン","規制","統制","裁量",
+    # 創造/秩序
+    "創造","秩序","試行","実験","安定","探究","不確実性","学習","失敗","許容","観察","リスク"
+]
 
+def _sentence_split(text: str) -> list[str]:
+    # 日英混在を想定した素朴な文分割
+    text = re.sub(r"\s+", " ", text.strip())
+    sents = re.split(r"(?<=[。．！!？\?])\s+|(?<=[\.\?\!])\s+", text)
+    return [s.strip() for s in sents if s.strip()]
+
+def _score_sentence(s: str) -> float:
+    # 長さペナルティを軽く入れつつ、三軸語彙に重み付け
+    base = len(set(re.findall(r"[A-Za-z一-龥ぁ-んァ-ン0-9]+", s)))
+    bonus = sum(1 for k in TRIAD_KEYWORDS if k in s)
+    for kw in ["ガイドライン","試行","探究","失敗","許容","リスク","観察","管理","自由","創造","秩序"]:
+        if kw in s:
+            bonus += 1.5
+    length_penalty = 0.85 if len(s) > 120 else 1.0
+    return (base + bonus*2.0) * length_penalty
+
+def build_summary_body(text_ja: str, max_chars: int = 600) -> str:
+    """400–600字を目指す要約（抽出的）。三軸語彙が含まれる文を優先。"""
+    sents = _sentence_split(text_ja)
+    if not sents:
+        return ""
+    scored = sorted(sents, key=_score_sentence, reverse=True)
+    picked, total = [], 0
+    for s in scored:
+        if s in picked:
+            continue
+        if total + len(s) > max_chars:
+            if total < 400:
+                picked.append(s)
+            break
+        picked.append(s)
+        total += len(s)
+        if total >= 420:
+            break
+    # 原文順に戻す
+    order = {s:i for i,s in enumerate(sents)}
+    picked_sorted = sorted(picked, key=lambda x: order.get(x, 10**9))
+    return "".join(picked_sorted)
+
+def build_summary_structured(text_ja: str) -> dict:
+    """主張・根拠・示唆の三点構造（簡易ヒューリスティクス）"""
+    sents = _sentence_split(text_ja)[:30]
+    claim = next((s for s in sents if any(k in s for k in ["べき","必要","重要","求められる","すべき"])) , (sents[0] if sents else ""))
+    grounds = [s for s in sents if any(k in s for k in ["理由","根拠","背景","データ","報告","方針","ガイドライン","調査","研究","証拠","資料"])]
+    implication = next((s for s in reversed(sents) if any(k in s for k in ["示唆","になる","につながる","方向","可能","望ましい"])), (sents[-1] if sents else ""))
+    return {
+        "claim": claim,
+        "grounds": grounds[:3],
+        "implication": implication
+    }
+
+def save_summary_bundle(
+    project_root: str,
+    channel: str,
+    basename: str,
+    url_or_file: str,
+    full_ja: str,
+    full_en: str,
+    max_chars: int = 600
+) -> None:
+    base = Path(project_root)
+    if channel not in ("ext","jp"):
+        raise ValueError("--channel は ext か jp を指定してください。")
+    root = base / ("ext_sources" if channel=="ext" else "jp_sources")
+    (root / "summary").mkdir(parents=True, exist_ok=True)
+
+    summary_txt = build_summary_body(full_ja, max_chars=max_chars)
+    structured = build_summary_structured(full_ja)
+
+    # .txt（要約本文）
+    (root / "summary" / f"{basename}.txt").write_text(summary_txt, encoding="utf-8")
+
+    # .json（構造化＋メタ）
+    meta = {
+        "source": url_or_file,
+        "channel": channel,
+        "basename": basename,
+        "length_full_ja": len(full_ja),
+        "length_full_en": len(full_en),
+        "length_summary": len(summary_txt),
+        "triad_bias": TRIAD_KEYWORDS,
+        "structured": structured
+    }
+    (root / "summary" / f"{basename}.json").write_text(
+        json.dumps(meta, ensure_ascii=False, indent=2),
+        encoding="utf-8"
+    )
+    logging.info("要約保存: %s / %s / summary/%s.(txt|json)", project_root, channel, basename)
 
 # =========================
 # メイン処理
 # =========================
-# === 変更: run() をPDF分岐対応 ===
-def run(url: str | None = None, out_prefix: str = "output", target_lang: str = "JA",
-        source_lang: str | None = None, sleep_sec: float = 0.5,
-        max_chars: int = 25000, dry_run: bool = False,
-        pdf_path: str | None = None, page_from: int | None = None, page_to: int | None = None) -> None:
+def run(
+    url: str | None = None,
+    out_prefix: str = "output",
+    target_lang: str = "JA",
+    source_lang: str | None = None,
+    sleep_sec: float = 0.5,
+    max_chars: int = 25000,
+    dry_run: bool = False,
+    pdf_path: str | None = None,
+    page_from: int | None = None,
+    page_to: int | None = None,
+    # 追加：要約/プロジェクト出力
+    project_root: str | None = None,
+    channel: str | None = None,            # "ext" or "jp"
+    basename: str | None = None,
+    summarize: bool = False,
+    summary_max: int = 600,
+) -> None:
 
     # 入力分岐：URL か PDF（どちらか必須）
     if not url and not pdf_path:
@@ -346,6 +488,7 @@ def run(url: str | None = None, out_prefix: str = "output", target_lang: str = "
         logging.error("URL と PDF を同時に指定することはできません。片方にしてください。")
         sys.exit(1)
 
+    # 取得 & 抽出
     if pdf_path:
         try:
             plain = extract_text_from_pdf(pdf_path, page_from=page_from, page_to=page_to)
@@ -357,18 +500,14 @@ def run(url: str | None = None, out_prefix: str = "output", target_lang: str = "
             logging.error("PDFからテキストを抽出できませんでした（スキャンPDFの可能性）。OCRを検討してください。")
             sys.exit(1)
 
-        # 保存時の参照用に "file://..." をURL欄に入れておく
-        from pathlib import Path
-        url_for_save = Path(pdf_path).resolve().as_uri()  # file:///C:/Users/...
+        url_for_save = Path(pdf_path).resolve().as_uri()  # file:///...
         logging.info("PDF mode: out_prefix=%s url_for_save=%s", out_prefix, url_for_save)
 
-        # out_prefix がデフォルトのままなら、PDFファイル名ベースにする
         if out_prefix == "output":
             stem = os.path.splitext(os.path.basename(pdf_path))[0]
             out_prefix = stem
 
     else:
-        # 既存のURL処理（fetch_html → extract_main_text）
         try:
             html = fetch_html(url)
         except Exception as e:
@@ -381,15 +520,17 @@ def run(url: str | None = None, out_prefix: str = "output", target_lang: str = "
             sys.exit(1)
         url_for_save = url
 
-    # 以降は共通（段落→翻訳→保存）
+    # 段落化
     paras_en = split_paragraphs(plain)
     logging.info("Paragraphs EN: %d (chars=%d)", len(paras_en), len(plain))
 
+    # DRY-RUN
     if dry_run:
         report_usage_for_dry_run(extracted_chars=len(plain))
         logging.info("--dry-run 指定のため翻訳・保存は行いません。")
         return
 
+    # 翻訳
     try:
         paras_ja = translate_paragraphs(
             paras_en, target_lang=target_lang, source_lang=source_lang,
@@ -399,33 +540,91 @@ def run(url: str | None = None, out_prefix: str = "output", target_lang: str = "
         logging.error("翻訳に失敗: %s", e)
         sys.exit(1)
 
-        # ここは翻訳成功後
+    # 保存（対訳/全文）
     try:
         save_outputs(url_for_save, paras_en, paras_ja, out_prefix=out_prefix)
     except Exception as e:
         logging.error("保存処理に失敗: %s", e)
         sys.exit(1)
 
-    
+    # --- 要約出力（任意） ---
+    if summarize:
+        full_ja = "\n".join(paras_ja)
+        full_en = "\n".join(paras_en)
 
+        # basename 推定（引数優先 → URLホスト/ファイルstem）
+        if basename:
+            base = basename
+        else:
+            parsed = urlparse(url_for_save)
+            if parsed.scheme == "file":
+                base = Path(parsed.path).stem
+            else:
+                base = (parsed.netloc or "source").replace(":", "_")
+
+        if project_root and channel:
+            try:
+                save_summary_bundle(
+                    project_root=project_root,
+                    channel=channel,
+                    basename=base,
+                    url_or_file=url_for_save,
+                    full_ja=full_ja,
+                    full_en=full_en,
+                    max_chars=summary_max
+                )
+            except Exception as e:
+                logging.warning("要約保存に失敗: %s", e)
+        else:
+            logging.info("要約出力をスキップ（--project-root と --channel が必要）")
 
 def main():
-    parser = argparse.ArgumentParser(description="Scrape/Translate (URL or PDF) with DeepL.")
+    parser = argparse.ArgumentParser(description="Scrape/Translate (URL or PDF) with DeepL + Summarize.")
 
-    # 位置引数をやめて、全部オプションに
+    # 入力
     parser.add_argument("--url", help="対象URL（PDF利用時は不要）")
     parser.add_argument("--pdf", dest="pdf_path", help="翻訳したいPDFファイルのパス")
     parser.add_argument("--out-prefix", default="output", help="出力ファイルの接頭辞（省略可）")
+
+    # DeepL
     parser.add_argument("--target-lang", default="JA", help="DeepLターゲット言語（例: JA, EN-US など）")
     parser.add_argument("--source-lang", default=None, help="DeepLのソース言語（例: EN, DE など）。未指定で自動判定")
     parser.add_argument("--sleep", type=float, default=0.5, help="DeepL呼び出し間のsleep秒")
     parser.add_argument("--max-chars", type=int, default=25000, help="DeepL送信チャンクの最大文字数")
     parser.add_argument("--dry-run", action="store_true", help="抽出のみ（翻訳・保存なし）")
+
+    # PDF
     parser.add_argument("--page-from", type=int, default=None, help="抽出開始ページ（1始まり）")
     parser.add_argument("--page-to", type=int, default=None, help="抽出終了ページ（1始まり、含む）")
 
+    # ★ 要約/プロジェクト出力
+    parser.add_argument("--project-root", default=None, help="プロジェクトのルート（例: projects/2025-10-10_不確実性を恐れる国、日本）")
+    parser.add_argument("--channel", choices=["ext","jp"], default=None, help="海外: ext / 日本: jp")
+    parser.add_argument("--basename", default=None, help="summary出力のベース名（未指定ならURLホスト/ファイル名）")
+    parser.add_argument("--summarize", action="store_true", help="翻訳結果から要約(.txt)と構造化(.json)を生成")
+    parser.add_argument("--summary-max", type=int, default=600, help="要約の最大文字数（既定600）")
+
+    parser.add_argument(
+    "--topic-yaml",
+    default=None,
+    help="triad_keywords を含む topic.yml のパス"
+)
+
 
     args = parser.parse_args()
+
+    # --- triad_keywords を topic.yml からロードして反映 ---
+    try:
+        triad_words = load_triad_keywords(args.topic_yaml)
+        if triad_words:
+            global TRIAD_KEYWORDS
+            TRIAD_KEYWORDS = triad_words
+            logging.info("triad_keywords loaded from %s (size=%d)", args.topic_yaml, len(triad_words))
+    except Exception as e:
+        logging.warning(
+            "triad_keywords のロードに失敗しました（デフォルトを使用）: %s",
+            e
+            )
 
     run(
         url=args.url,
@@ -438,15 +637,12 @@ def main():
         pdf_path=args.pdf_path,
         page_from=args.page_from,
         page_to=args.page_to,
+        project_root=args.project_root,
+        channel=args.channel,
+        basename=args.basename,
+        summarize=args.summarize,
+        summary_max=args.summary_max,
     )
-
-
-translator = deepl.Translator(os.getenv("DEEPL_API_KEY"))
-usage = translator.get_usage()
-
-print("Character usage:", usage.character.count)
-print("Character limit:", usage.character.limit)
-
 
 if __name__ == "__main__":
     main()
